@@ -112,10 +112,14 @@ def exif_cmd(args):
     return [executable('exiftool', args), '-config', str(BASE / 'exiftool-jk.config')]
 
 
-def read_exif(path, args):
+def read_exif(path, args, *, quote_numbers=False):
     if not executable('exiftool', args, False):
         return {}
-    data = json.loads(run(exif_cmd(args) + ['-j', '-G1', '-s', '-struct', '--', str(path)]))
+    options = ['-j', '-G1', '-s', '-struct']
+    if quote_numbers:
+        # Page and asset identifiers are text even when ExifTool sees a number.
+        options += ['-api', 'StructFormat=JSONQ']
+    data = json.loads(run(exif_cmd(args) + options + ['--', str(path)]))
     return data[0]
 
 
@@ -332,24 +336,34 @@ def mkv_metadata(path, args):
     return root, metadata
 
 
-def inspect(path, args):
+def inspect(path, args, *, require_complete=False):
     path = pathlib.Path(path).expanduser().resolve(strict=True)
     if not path.is_file():
         raise Refused('输入必须为本地普通文件。')
+    kind = media_type(path)
     first_hash = sha(path)
-    raw = read_exif(path, args)
+    raw = read_exif(path, args, quote_numbers=require_complete)
+    if require_complete:
+        if not raw:
+            raise Refused('缺少工具：exiftool；无法完成素材盘点。')
+        read_issue = raw.get('ExifTool:Error') or raw.get('ExifTool:Warning')
+        if read_issue:
+            raise Refused('ExifTool 读取不完整：' + str(read_issue))
+        mime_type = raw.get('File:MIMEType', '')
+        if not mime_type.startswith(kind + '/'):
+            raise Refused('实际文件类型与媒体类别不符：' + (mime_type or '未知'))
     normal = {}
     for field, (tag, _) in FIELDS.items():
         if tag in raw:
             normal[field] = raw[tag]
-    if path.suffix.lower() == '.mkv' and executable('mkvextract', args, False):
+    if path.suffix.lower() == '.mkv' and executable('mkvextract', args, require_complete):
         _, stored = mkv_metadata(path, args)
         normal.update(stored)
-    if media_type(path) == 'audio':
+    if kind == 'audio':
         try:
             normal.update(mp3_metadata(path))
         except Refused as exc:
-            if '需要mutagen' not in str(exc):
+            if require_complete or '需要mutagen' not in str(exc):
                 raise
     signals = []
     for key, value in raw.items():
@@ -367,12 +381,68 @@ def inspect(path, args):
     if sha(path) != first_hash:
         raise Refused('读取期间文件发生变化，请重试只读预检。')
     return {'path': str(path), 'input_sha256': first_hash, 'bytes': path.stat().st_size,
-            'media_type': media_type(path), 'metadata_tool_available': bool(raw),
+            'media_type': kind, 'metadata_tool_available': bool(raw),
             'metadata': normal, 'raw_metadata': raw, 'ai_signals': signals,
             'signed_or_c2pa_detected': signed,
-            'review_template': {'kind': 'audio' if media_type(path) == 'audio' else 'unknown',
+            'review_template': {'kind': 'audio' if kind == 'audio' else 'unknown',
                                 'people_scope': 'none' if media_type(path) == 'audio' else 'unknown', 'basis': 'user',
                                 'evidence': '', 'input_sha256': first_hash}}
+
+
+def has_text(value):
+    values = value if isinstance(value, list) else [value]
+    return any(isinstance(item, str) and item.strip() for item in values)
+
+
+def inventory(files, args, *, page_from_filename=False):
+    report = {'command': 'inventory', 'status': 'complete', 'count': len(files), 'files': [],
+              'page_from_filename': page_from_filename,
+              'missing_creator': [], 'missing_source': [], 'unreadable': []}
+    pages = {}
+    asset_ids = {}
+    for path in files:
+        try:
+            entry = inspect(path, args, require_complete=True)
+        except (Refused, OSError, ValueError, ET.ParseError, subprocess.TimeoutExpired) as exc:
+            report['unreadable'].append({'path': str(path), 'error': str(exc)[:2000]})
+            continue
+        metadata, raw = entry['metadata'], entry['raw_metadata']
+        creator_fields = [metadata.get('creator'), raw.get('IFD0:Artist'),
+                          raw.get('IPTC:By-line'), raw.get('PNG:Author')]
+        source_fields = [metadata.get(field) for field in ('source_url', 'original_image_url', 'source_credits')]
+        source_fields.extend([raw.get('IPTC:Source'), raw.get('PNG:Source')])
+        if not any(has_text(value) for value in creator_fields):
+            report['missing_creator'].append(entry['path'])
+        if not any(has_text(value) for value in source_fields):
+            report['missing_source'].append(entry['path'])
+
+        row = {key: entry[key] for key in ('path', 'media_type', 'input_sha256')}
+        page = metadata.get('page')
+        page = page.strip() if isinstance(page, str) else ''
+        page_source = 'embedded' if page else None
+        if not page and page_from_filename:
+            match = re.fullmatch(r'([0-9]+)(?:[-_ ].+)?', path.stem)
+            if match:
+                page = match[1]
+                page_source = 'filename'
+        if page:
+            page_key = (page.lstrip('0') or '0') if re.fullmatch(r'[0-9]+', page) else page
+            pages.setdefault(page_key, []).append(entry['path'])
+
+        asset_id = metadata.get('asset_id')
+        asset_id = asset_id.strip() if isinstance(asset_id, str) else ''
+        if asset_id:
+            asset_ids.setdefault(asset_id, []).append(entry['path'])
+        row.update(page=page or None, page_source=page_source, asset_id=asset_id or None)
+        report['files'].append(row)
+
+    for field, groups in (('page', pages), ('asset_id', asset_ids)):
+        report['files_with_' + field] = sum(len(paths) for paths in groups.values())
+        report['duplicate_' + field] = [{field: key, 'files': paths} for key, paths in sorted(groups.items())
+                                        if len(paths) > 1]
+    if report['unreadable']:
+        report['status'] = 'partial'
+    return report
 
 
 def check_value(field, value):
@@ -730,10 +800,12 @@ def main():
         parser.add_argument('--' + tool, help='显式指定可信工具路径')
     sub = parser.add_subparsers(dest='command', required=True)
     sub.add_parser('doctor')
-    for command in ('inspect', 'precheck'):
+    for command in ('inspect', 'precheck', 'inventory'):
         child = sub.add_parser(command)
         child.add_argument('file', nargs='+', help='文件或目录；目录仅扫描当前层，最多512个媒体文件')
         child.add_argument('--report')
+        if command == 'inventory':
+            child.add_argument('--page-from-filename', action='store_true', help='缺内嵌页码时识别文件名开头的页码')
     for command in ('plan', 'apply'):
         child = sub.add_parser(command)
         child.add_argument('config')
@@ -747,6 +819,13 @@ def main():
     try:
         if args.command == 'doctor':
             dump(doctor(args))
+        elif args.command == 'inventory':
+            report = inventory(expand_inputs(args.file), args, page_from_filename=args.page_from_filename)
+            if args.report:
+                dump(report, args.report)
+            dump(report)
+            if report['unreadable']:
+                return 2
         elif args.command in ('inspect', 'precheck'):
             files = expand_inputs(args.file)
             results = []
