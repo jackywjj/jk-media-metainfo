@@ -1,11 +1,25 @@
 ---
 name: jk-media-metainfo
+version: "0.3.0"
+display_name: "媒体元信息管理"
+display_name_en: "Media Metadata Manager"
 description: "查看、盘点或修改图片、视频和MP3音频文件的元信息。用户提出查看图片元信息、读取metadata/EXIF/XMP/IPTC、盘点素材或交付检查（缺作者、缺来源、重复页码、重复素材编号），或修改/设置/补充/清除媒体元数据、标题、描述、作者、来源、版权、关键词时使用；支持单文件或目录批量（最多512个），修改前列出完整清单并等待确认。适用于WorkBuddy、Codex、Claude Code及Windows/macOS/Linux。"
+description_zh: "查看、盘点和编辑图片、视频及 MP3 的元数据。检查缺作者、缺来源、重复页码和重复素材编号，经确认后写入独立副本。"
+description_en: "Inspect, audit, and edit metadata for images, videos, and MP3s. Find missing creator or source metadata, duplicate page numbers, and duplicate asset IDs."
+examples_zh:
+  - "只读查看这张图片的作者、版权和拍摄信息。"
+  - "盘点这批绘本图，检查缺作者、缺来源、重复页码和重复素材编号。缺内嵌页码时从文件名读取。"
+  - "给这批素材补上我提供的作者、版权和来源。等我确认修改清单后再生成副本。"
+examples_en:
+  - "Show this image's creator, copyright, and capture metadata."
+  - "Audit these picture-book images for missing metadata and duplicate page numbers or asset IDs. Use filenames when page tags are missing."
+  - "Add the creator, copyright, and source details I provide. Wait for my approval before creating copies."
+author: "Jacky Wu"
 ---
 
 # JK Media Metainfo
 
-作者：Jacky · 邮箱：[ecstorm@gmail.com](mailto:ecstorm@gmail.com)
+作者 **Jacky Wu** · [ecstorm@gmail.com](mailto:ecstorm@gmail.com) · [GitHub](https://github.com/jackywjj) · [个人博客](https://jackywjj.github.io/)
 
 以上为 Skill 作者信息，不作为待处理媒体的默认作者或版权信息。
 
