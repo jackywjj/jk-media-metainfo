@@ -22,7 +22,7 @@ else:
     import delivery
 
 BASE = pathlib.Path(__file__).resolve().parent
-VERSION = '1.0.0'
+VERSION = '1.0.1'
 MAX_FILES = 512
 MIN_VERSIONS = {'python': (3, 10), 'Pillow': (10, 4), 'mutagen': (1, 47), 'exiftool': (13, 0),
                 'ffprobe': (6, 0), 'ffmpeg': (6, 0), 'mkvextract': (80, 0), 'mkvpropedit': (80, 0)}
@@ -679,6 +679,20 @@ def tag_value_equal(field, expected, actual):
 def protect_metadata(before, after, changes, removed):
     allowed = {FIELDS[k][0].lower() for k in changes}
     allowed.update((FIELDS[k][0] if k in FIELDS else REMOVE_ONLY[k]).lower() for k in removed)
+    if changes and before.get('File:MIMEType') == after.get('File:MIMEType') == 'image/webp':
+        # First XMP chunk may require a VP8X header. All prior features must survive.
+        def flags(raw):
+            return {s.strip() for s in raw.get('RIFF:WebP_Flags', '').split(',') if s.strip()}
+        old = flags(before)
+        expected = old | {'XMP'}
+        kind = before.get('File:FileType')
+        if kind == 'WEBP (lossless)' and before.get('RIFF:AlphaIsUsed') == 'Yes':
+            expected.add('Alpha')
+        if 'XMP' not in old and flags(after) == expected:
+            allowed.add('riff:webp_flags')
+            if kind in ('WEBP', 'WEBP (lossless)') and after.get('File:FileType') == 'Extended ' + kind:
+                allowed.add('file:filetype')
+
     def keep(key):
         lower = key.lower()
         return (':' in key and not lower.startswith(('system:', 'exiftool:', 'composite:'))
@@ -695,8 +709,8 @@ def write_exif(path, job, args):
     for field, value in job['set'].items():
         tag, typ = FIELDS[field]
         if typ in ('list', 'urls'):
-            cmd.append('-' + tag + '=')
-            cmd.extend('-' + tag + '+=' + entry for entry in value)
+            # Repeated assignments replace the complete list. += retains old entries.
+            cmd.extend('-' + tag + '=' + entry for entry in value)
         else:
             cmd.append('-' + tag + '=' + str(value))
     run(cmd + ['--', str(path)])
@@ -713,6 +727,9 @@ def write_mkv(path, job, args):
         for simple in list(tag.findall('Simple')):
             if simple.findtext('Name') == 'JK_METAINFO':
                 tag.remove(simple)
+                # A Tag containing only our previous record would now be invalid.
+                if tag.find('Simple') is None:
+                    root.remove(tag)
     tag = ET.SubElement(root, 'Tag')
     ET.SubElement(tag, 'Targets')
     simple = ET.SubElement(tag, 'Simple')
@@ -722,7 +739,9 @@ def write_mkv(path, job, args):
     xmlfile = path.with_name(path.name + '.tags.xml')
     with xmlfile.open('xb') as handle:
         ET.ElementTree(root).write(handle, encoding='utf-8', xml_declaration=True)
-    run([executable('mkvpropedit', args), str(path), '--tags', 'all:' + str(xmlfile)])
+    # Preserve absent language tags instead of synthesizing TagLanguageIETF=und.
+    run([executable('mkvpropedit', args), '--disable-language-ietf', str(path),
+         '--tags', 'all:' + str(xmlfile)])
 
 
 def apply_job(job, plan, args):

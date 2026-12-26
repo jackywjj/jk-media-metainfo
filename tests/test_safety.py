@@ -67,7 +67,7 @@ class WriteSafetyTests(unittest.TestCase):
                 media.apply_job(job, {'input_sha256': digest}, self.args)
         self.assertTrue(job['dest'].exists())
 
-    def check_embedding(self, job):
+    def check_embedding(self, job, **preserved):
         before = media.sha(job['source'])
         job['review']['input_sha256'] = before
         plan = media.plan_job(job, self.args)
@@ -75,7 +75,7 @@ class WriteSafetyTests(unittest.TestCase):
         result = media.apply_job(job, plan, self.args)
         self.assertEqual(result['status'], 'embedded_verified')
         self.assertEqual(media.sha(job['source']), before)
-        self.assertEqual(media.inspect(job['dest'], self.args)['metadata'], job['set'])
+        self.assertEqual(media.inspect(job['dest'], self.args)['metadata'], {**preserved, **job['set']})
         self.assertEqual(media.content_signature(job['source'], self.args),
                          media.content_signature(job['dest'], self.args))
 
@@ -86,6 +86,48 @@ class WriteSafetyTests(unittest.TestCase):
         Image.new('RGBA', (16, 16), (45, 80, 140, 128)).save(job['source'])
         self.check_embedding(job)
 
+    @unittest.skipUnless(importlib.util.find_spec('PIL') and shutil.which('exiftool'), 'needs Pillow and ExifTool')
+    def test_png_replaces_existing_lists(self):
+        from PIL import Image
+        job = self.job('.png')
+        Image.new('RGB', (16, 16), 'blue').save(job['source'])
+        original = {'creator': ['旧甲', '旧乙'], 'keywords': ['旧词', '旧图'], 'title': '保留标题'}
+        media.write_exif(job['source'], {'set': original, 'remove': []}, self.args)
+        self.assertEqual(media.inspect(job['source'], self.args)['metadata'], original)
+        job['set'] = {'creator': ['新乙', '新甲'], 'keywords': ['天空', '蓝色']}
+        self.check_embedding(job, title=original['title'])
+
+    @unittest.skipUnless(importlib.util.find_spec('PIL') and shutil.which('exiftool'), 'needs Pillow and ExifTool')
+    def test_webp_first_xmp(self):
+        from PIL import Image, features
+        if not features.check('webp'):
+            self.skipTest('needs Pillow WebP support')
+        for lossless in (False, True):
+            for mode, color in [('RGB', 'blue'), ('RGBA', (45, 80, 140, 128))]:
+                with self.subTest(lossless=lossless, mode=mode):
+                    job = self.job(f'.{mode}.{lossless}.webp')
+                    Image.new(mode, (16, 16), color).save(job['source'], lossless=lossless)
+                    self.check_embedding(job)
+
+    @unittest.skipUnless(importlib.util.find_spec('PIL') and shutil.which('exiftool'), 'needs Pillow and ExifTool')
+    def test_webp_unexpected_flag_is_rejected(self):
+        from PIL import Image, features
+        if not features.check('webp'):
+            self.skipTest('needs Pillow WebP support')
+        job = self.job('.webp')
+        Image.new('RGB', (16, 16), 'blue').save(job['source'])
+        read_exif = media.read_exif
+
+        def changed_flags(path, args):
+            raw = read_exif(path, args)
+            if path == job['dest']:
+                raw['RIFF:WebP_Flags'] = 'XMP, Animation'
+            return raw
+
+        with patch.object(media, 'read_exif', side_effect=changed_flags):
+            with self.assertRaisesRegex(media.Refused, 'RIFF:WebP_Flags'):
+                self.check_embedding(job)
+
     @unittest.skipUnless(shutil.which('ffmpeg') and shutil.which('ffprobe') and shutil.which('exiftool'),
                          'needs ffmpeg, ffprobe and ExifTool')
     def test_mp4_embedding(self):
@@ -93,6 +135,32 @@ class WriteSafetyTests(unittest.TestCase):
         subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=32x32:r=10:d=0.3',
                         '-c:v', 'mpeg4', str(job['source'])], check=True, timeout=30)
         self.check_embedding(job)
+
+    @unittest.skipUnless(all(shutil.which(tool) for tool in
+                             ('ffmpeg', 'ffprobe', 'exiftool', 'mkvextract', 'mkvpropedit')),
+                         'needs FFmpeg, ExifTool and MKVToolNix')
+    def test_mkv_preserves_tracks_and_existing_tags(self):
+        job = self.job('.mkv')
+        self.addCleanup(job['dest'].with_suffix('.mkv.tags.xml').unlink, missing_ok=True)
+        subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=32x32:r=10:d=0.5',
+                        '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono:d=0.5',
+                        '-c:v', 'mpeg4', '-c:a', 'pcm_s16le', '-metadata', 'comment=keep-original',
+                        '-metadata:s:a:0', 'language=zho', str(job['source'])], check=True, timeout=30)
+        self.check_embedding(job)
+        tracks = media.video_info(job['dest'], self.args)['streams']
+        self.assertEqual([s['codec_type'] for s in tracks], ['video', 'audio'])
+        self.assertEqual(tracks[1]['tags']['language'], 'zho')
+        root, stored = media.mkv_metadata(job['dest'], self.args)
+        self.assertEqual(stored, job['set'])
+        self.assertIn('keep-original', [node.text for node in root.iter('String')])
+
+        # Replacing an existing JK_METAINFO record must not leave an empty Tag.
+        second = self.job('.second.mkv')
+        second.update(source=job['dest'], set={'creator': ['丙']}, remove=['title'])
+        self.addCleanup(second['dest'].with_suffix('.mkv.tags.xml').unlink, missing_ok=True)
+        self.check_embedding(second)
+        root, _ = media.mkv_metadata(second['dest'], self.args)
+        self.assertEqual([node.text for node in root.iter('Name')].count('JK_METAINFO'), 1)
 
 
 if __name__ == '__main__':

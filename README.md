@@ -10,11 +10,11 @@
 
 **预检不是AI生成鉴定。** 没有AI标识不能证明是实拍；画面写实也不代表照片真实。遇到无法判断的内容，保留“未知”，先补充来源依据。
 
-**v1.0.0** · [打开离线绘本演示](demo/index.html) · [版本记录](CHANGELOG.md)
+**v1.0.1** · [打开离线绘本演示](demo/index.html) · [版本记录](CHANGELOG.md)
 
 离线使用时，下载项目并在浏览器打开 `demo/index.html`。演示使用虚构数据，支持下载示例报告。
 
-**升级提示**　旧配置的 `version: 1` 保持不变。脚本调用需要改两处。先用 `plan --report` 保存计划，经用户确认后将同一文件传给 `apply --confirmed-plan`。只有旧版计划的任务请重新生成。
+**升级提示**　旧配置的 `version: 1` 保持不变。升级后请用当前版本运行 `plan --report` 重新生成计划，经用户确认后将同一文件传给 `apply --confirmed-plan`。
 
 ## 目录
 
@@ -169,6 +169,8 @@ python3 -m venv .venv
 ```
 
 已有Pillow时无需重复安装。实际执行脚本应始终使用装有Pillow的同一个Python环境。
+
+macOS 也可使用 `brew install --cask mkvtoolnix-app` 安装带命令行工具的官方应用包。与上面的 MKVToolNix 命令行包二选一，安装后用 `doctor` 核对 `mkvextract` 和 `mkvpropedit`。
 
 ### Windows
 
@@ -734,7 +736,7 @@ jk-media-metainfo/
     └── mp3-batch-metadata.json
 ```
 
-当前版本 1.0.0。本Skill在本项目目录维护，通过路径使用，不自动安装全局副本。Python负责参数和安全规则，ExifTool/MKVToolNix负责写入，Pillow/ffprobe负责保护核验。
+当前版本 1.0.1。本Skill在本项目目录维护，通过路径使用，不自动安装全局副本。Python负责参数和安全规则，ExifTool/MKVToolNix负责写入，Pillow/ffprobe负责保护核验。
 
 在源码目录运行 `python3 -B -m unittest discover -s tests -v`。依赖不全时部分集成测试会跳过。测试使用合成媒体和临时目录，实际已验证的范围见[版本记录](CHANGELOG.md)。个人配置、素材、运行报告和构建产物请存入本地忽略目录，提交前检查 `git status`。
 

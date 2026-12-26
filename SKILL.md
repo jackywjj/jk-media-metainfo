@@ -1,6 +1,6 @@
 ---
 name: jk-media-metainfo
-version: "1.0.0"
+version: "1.0.1"
 display_name: "Jacky的媒体元数据管理工具"
 display_name_en: "Media Metadata Manager"
 description: "查看、盘点或修改图片、视频和MP3音频文件的元信息。用户提出查看图片元信息、读取metadata/EXIF/XMP/IPTC、盘点素材或交付检查（必填字段、缺页、重复页码、素材编号、完全重复文件）、导出 Markdown 盘点报告、生成批量配置草稿，或修改/设置/补充/清除媒体元数据、标题、描述、作者、来源、版权、关键词时使用；支持单文件或目录批量（最多512个），修改前列出完整清单并等待确认。适用于WorkBuddy、Codex、Claude Code及Windows/macOS/Linux。"
