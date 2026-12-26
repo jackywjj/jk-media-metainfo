@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>绘本交付演示 · Jacky的媒体元数据管理工具 v1.0.0</title>
+<style>
+:root{--ink:#16382f;--muted:#5b7066;--paper:#f6f6ef;--line:#dfe5da;--green:#176545;--tint:#e8f2e7;--red:#a1441f;--warm:#fceddf;--mono:ui-monospace,"SFMono-Regular",Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:var(--paper);font:15px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
+h1,h2,h3,p,dl,dd{margin:0}
+h1{font-family:"Songti SC","Noto Serif CJK SC",serif;font-weight:800;font-size:clamp(31px,4vw,45px);line-height:1.3;letter-spacing:.035em}
+h2{font-size:20px;line-height:1.45}
+h3{font-size:16px}
+button,select,input{font:inherit;color:inherit}
+button{border:0;padding:0;cursor:pointer;background:none;transition:background .16s,color .16s,box-shadow .16s}
+button:disabled{cursor:default;opacity:.48}
+button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #cb741c;outline-offset:3px}
+svg{display:block}
+.icon{width:18px;height:18px;flex:none}
+.row,.btn,.mark,nav button,.status,.toggle{display:flex;align-items:center;gap:8px}
+.apart{justify-content:space-between}
+.wrap{width:min(1160px,93%);margin:auto}
+header{background:var(--ink);color:#fff}
+header .wrap{min-height:68px;gap:14px}
+.mark{font-size:17px;font-weight:640;letter-spacing:.02em}
+.mark svg{width:34px;height:34px}
+.ver{font:12px var(--mono);color:#cee5d6;border:1px solid #57796b;padding:3px 6px;border-radius:5px}
+header .btn{font-size:14px;gap:6px;background:#ffffff12;color:white;padding:6px 11px}
+header .btn:hover{background:#ffffff26}
+.notice{font-size:13px;color:#d7e6dc;margin-right:16px}
+.hero{position:relative;background:#f1e7cc;overflow:hidden;border-radius:18px;margin:26px auto 10px;min-height:166px;display:flex;align-items:center;isolation:isolate}
+.hero .art{position:absolute;right:0;height:100%;width:63%;z-index:-2}
+.hero::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#f1e7cc 0%,#f1e7cc 37%,transparent 62%);z-index:-1}
+.hero-copy{padding:23px 32px}
+.kicker{font-size:13px;font-weight:bold;color:#66542d;letter-spacing:.11em}
+.hero-copy h1{margin:5px 0 9px}
+.hero-copy p{display:flex;align-items:center;gap:12px;font-size:14px}
+.hero-copy p span+span{padding-left:12px;border-left:1px solid #b5aa8e;line-height:1}
+nav{display:flex;gap:30px;border-bottom:1px solid #d4dccf;margin:0 0 22px}
+nav button{padding:15px 4px 13px;font-size:16px;font-weight:600;border-bottom:3px solid transparent;color:var(--muted)}
+nav button[aria-current],nav button:hover{color:var(--green);border-color:var(--green)}
+.layout{display:grid;grid-template-columns:minmax(0,1.98fr) minmax(304px,1fr);gap:20px;align-items:start}
+.panel{background:white;border:1px solid var(--line);box-shadow:0 3px 5px #203b221f;border-radius:16px;padding:23px;min-width:0}
+.section-title{margin-bottom:19px;min-height:34px}
+.toggle{padding:3px;border-radius:9px;background:#f1f3ee;gap:1px}
+.toggle button{border-radius:7px;font-size:13px;color:var(--muted);padding:5px 13px;font-weight:500}
+.toggle button[aria-pressed=true]{background:white;box-shadow:0 1px 4px #324a382e;color:var(--ink);font-weight:650}
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px 13px}
+.tile{display:block;position:relative;text-align:left;min-width:0;border-radius:9px;padding-bottom:4px}
+.tile:hover{background:var(--paper);box-shadow:0 0 0 5px var(--paper)}
+.art{width:100%;height:auto;overflow:hidden}
+.tile .art{border-radius:9px;margin-bottom:6px}
+.tile b{display:block;font-size:14px;font-weight:620}
+.tile small{display:flex;align-items:center;color:var(--muted);gap:5px;font-size:12.5px}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block;background:#439272;flex:none}
+.tile small.warn{color:var(--red);font-weight:500}
+.warn .dot{background:#da6c32}
+.tag{position:absolute;top:7px;left:7px;background:#fffdf2ef;font:600 12px var(--mono);color:var(--ink);border-radius:4px;padding:3px 5px}
+.dim,footer,summary{color:var(--muted);font-size:13px}
+.status{border-radius:7px;background:var(--warm);color:var(--red);font-size:13px;font-weight:650;padding:4px 9px;gap:5px}
+.good{background:var(--tint);color:var(--green)}
+.score{padding:16px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);margin:18px 0}
+.score strong{font:600 32px/1.4 var(--mono);color:var(--red)}
+.score span{color:var(--muted);font-size:14px}
+.score .track{background:#ebeee6;border-radius:4px;overflow:hidden;height:7px;margin-top:11px;display:flex;gap:3px}
+.track i{background:#2c8761;flex:1}
+.track i.warn{background:#e19457}
+.metric{display:flex;align-items:center;gap:9px;margin:10px 0;font-size:14px}
+.metric .icon{color:var(--green)}
+.metric b{margin-left:auto;font:600 14px var(--mono)}
+.metric .warn,.metric.warn .icon{color:var(--red)}
+hr{height:1px;background:var(--line);border:none;margin:18px 0}
+.btn{justify-content:center;border-radius:9px;padding:10px 16px;line-height:1.55;font-weight:600;min-height:40px;font-size:14px}
+.primary{background:var(--green);color:white}
+.primary:not(:disabled):hover{background:#104b33}
+.secondary{background:#eff3ec}
+.secondary:hover{background:#e3ebdd}
+.block{width:100%;margin-top:12px}
+.central{text-align:center;margin-top:12px}
+.note{border-left:3px solid #bfcfb8;padding:8px 12px;background:#f7f8f3;font-size:14px;border-radius:0 5px 5px 0;overflow-wrap:anywhere}
+.preview .art{border-radius:12px}
+select{background:#fff;padding:6px 8px;border:1px solid #cfdbcf;border-radius:7px;max-width:58%;font-size:14px}
+dl{margin:12px 0}
+dl>div{display:grid;grid-template-columns:98px 1fr;padding:9px 0;gap:12px;border-bottom:1px solid #edf0e9;font-size:14px}
+dt{color:var(--muted)}
+dd{overflow-wrap:anywhere}
+.missing{color:var(--red);font-weight:600}
+code{font-family:var(--mono);font-size:13px;overflow-wrap:anywhere}
+.change{display:flex;gap:14px;padding:15px 0 13px;border-top:1px solid var(--line)}
+.change:last-child{padding-bottom:0}
+.change .art{width:84px;align-self:flex-start;border-radius:7px;flex-shrink:0}
+.change>div{min-width:0;flex:1}
+.edit{font-size:14px;padding:5px 0;overflow-wrap:anywhere}
+.edit code{font-size:12px;color:var(--muted)}
+.edit em{font-style:normal;color:var(--green);font-size:13px;background:var(--tint);padding:2px 5px;border-radius:5px;margin-right:7px}
+.edit .dim{margin:0 5px}
+label{display:flex;gap:8px;align-items:flex-start;font-size:14px;margin:18px 0;cursor:pointer}
+input{width:18px;height:18px;flex-shrink:0;accent-color:var(--green)}
+.state{max-width:620px;margin:0 auto;padding:34px;text-align:center}
+.state p{margin:10px 0 18px}
+.state .btn{margin:auto}
+.state>.icon{height:44px;width:44px;margin:auto auto 10px}
+details{margin:21px 0}
+summary{cursor:pointer;font-weight:600;width:fit-content}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;padding:15px;color:#e4f4eb;background:#18392f;border-radius:10px}
+footer{border-top:1px solid var(--line);padding:18px 0 25px}
+@media(max-width:1040px){
+ .tiles{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .panel{padding:18px}
+ .hero .art{width:58%}
+ .hero::after{background:linear-gradient(90deg,#f1e7cc 0%,#f1e7cc 42%,transparent 65%)}
+}
+@media(max-width:780px){
+ .notice{display:none}
+ .kicker::after{content:" · 离线模拟"}
+ .layout{grid-template-columns:1fr}
+ .audit .result{grid-row:1}
+ .audit .checks{display:grid;grid-template-columns:1fr 1fr;gap:6px 16px}
+ .audit .checks .metric{margin:0;font-size:13px;gap:5px}
+ .audit .checks .metric b{font-size:12px}
+ .audit .result .section-title{margin:0}
+ .audit .result .score{padding:10px 0;margin:10px 0}
+ .hero{min-height:144px;margin-top:16px}
+ .hero-copy{padding:18px}
+ nav{justify-content:space-around;gap:0;margin-bottom:16px}
+ nav button{font-size:14px;gap:5px}
+ .hero .art{width:54%}
+ .actions{display:flex;gap:10px}
+ .actions .block{padding:10px 6px}
+}
+@media(max-width:580px){
+ .wrap{width:92%}
+ .mark{font-size:14px;gap:6px}
+ .mark svg{width:26px;height:26px}
+ .ver{padding:2px 4px;font-size:10px}
+ header .wrap{min-height:58px;gap:4px}
+ header .btn{font-size:12px;padding:5px 7px;gap:3px;min-height:34px}
+ .hero{min-height:132px}
+ .hero-copy{padding:14px}
+ .hero-copy h1{font-size:25px;letter-spacing:0;max-width:6em;line-height:1.12;margin:6px 0 12px}
+ .hero-copy p{font-size:12px;gap:6px}
+ .hero-copy p span+span{padding-left:6px}
+ .hero-copy p span:last-child,.kicker span{display:none}
+ .kicker{font-size:12px}
+ .hero .art{width:62%}
+ .hero::after{background:linear-gradient(90deg,#f1e7cc 0%,#f1e7cc 38%,transparent 58%)}
+ nav button{flex-direction:column;padding:7px 4px 9px;gap:3px;font-size:13px}
+ .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .panel{padding:15px}
+ .actions .btn{font-size:13px}
+ .btn .icon{width:15px}
+ .section-title{margin-bottom:12px}
+ h2{font-size:18px}
+ .toggle button{padding:4px 8px;font-size:12px}
+ .change .art{width:58px}
+ .change{gap:9px}
+ footer.row{display:block}
+}
+@media(max-width:375px){
+ .ver{display:none}
+ .audit .checks{grid-template-columns:1fr}
+ .hero-copy h1{font-size:22px}
+ .mark{font-size:13px}
+ .actions{display:block}
+}
+</style>
+</head>
+<body>
+<header>
+ <div class="wrap row apart">
+  <div class="mark">
+   <svg viewBox="0 0 36 36" aria-hidden="true"><path d="M3 7 29 2l4 25-26 5z" fill="#cbdc8a"/><rect x="4" y="8" width="29" height="24" rx="4" fill="#fff4d8" stroke="#16382f" stroke-width="2"/><circle cx="24" cy="15" r="3.2" fill="#ea7c40"/><path d="m7 27 8-11 5 7 4-3 6 7z" fill="#2f7958"/></svg>
+   Jacky的媒体元数据管理工具 <span class="ver">v1.0.0</span>
+  </div>
+  <div class="row"><span class="notice">离线互动演示 · 不上传文件</span><button class="btn" data-act="reset" id="reset">重置</button></div>
+ </div>
+</header>
+<main class="wrap">
+ <section class="hero">
+  <div class="hero-copy">
+   <div class="kicker">绘本交付演示<span>　/　PICTURE BOOK</span></div>
+   <h1>山林里的邮局</h1>
+   <p><span>12 张 PNG</span><span>第 00–11 页</span><span>模拟数据</span></p>
+  </div>
+ </section>
+ <nav aria-label="演示场景"></nav>
+ <div id="stage" aria-live="polite"></div>
+ <details><summary>查看本步骤的命令行示例</summary><pre><code id="example"></code></pre><p class="dim">请在 Skill 目录运行。真实任务需完成内容审阅，确认完整计划后再执行写入。</p></details>
+ <footer class="row apart"><span>JK Media Metainfo　·　v1.0.0</span><span>仅模拟本地处理，不读取、上传或修改你的媒体文件。</span></footer>
+</main>
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const paths = {
+ reset:'M3 4v6h6 M3 10a9 9 0 1 1 2.3 8.2',
+ grid:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+ view:'M21 21l-5-5 M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0 M7 8h6 M7 12h4',
+ pen:'M13 4H4v16h16v-9 M18 2l4 4-10 10-5 1 1-5z',
+ shield:'M12 2l9 4v6q0 7-9 10-9-3-9-10V6z M8 12l3 3 5-6',
+ check:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0 M8 12l3 3 5-6',
+ alert:'M12 3 1 21h22z M12 9v5 M12 17v.2',
+ download:'M12 2v13 M7 10l5 5 5-5 M3 15v6h18v-6',
+ next:'M4 12h16 M14 6l6 6-6 6',prev:'M20 12H4 M10 6l-6 6 6 6'
+};
+const icon = name => '<svg class="icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="'+paths[name]+'"/></svg>';
+const num = n => String(n).padStart(2,'0');
+const names = ['封面','启程','松林','木桥','风车','远山','湖畔','落日','星光','夜信','归途','封底'];
+const fields = {creator:'作者',source_credits:'来源',rights:'版权',asset_id:'素材编号'};
+const missing = {0:['creator','rights'],3:['source_credits'],7:['creator','source_credits'],11:['rights','asset_id']};
+const assets = names.map((name,i)=>({
+ name, page:num(i), file:num(i)+'-'+name+'.png', miss:missing[i]||[],
+ values:{creator:'青禾',source_credits:'松果绘本社原创',rights:'© 松果绘本社',asset_id:'SL-'+num(i)}
+}));
+const edits = assets.filter(item => item.miss.length);
+const scenes = [['grid','交付盘点'],['view','元数据查看'],['pen','修改清单'],['shield','核验结果']];
+let selected=0, tab=0, done=false, filter=false;
+// Original illustrations are drawn locally. The same page art is used in all four scenes.
+const palettes = [
+ ['#f9da95','#e49557','#83a472','#427d61','#1d5042'],['#b8dbcf','#ffdf79','#66979b','#87a756','#285c51'],
+ ['#efb582','#ffe2a0','#cf7860','#956950','#554744'],['#b9d9e4','#fcdf96','#85a5b4','#577b8d','#2e5047'],
+ ['#f7d89f','#e68950','#dda653','#82a757','#2b6b58'],['#f0c8bc','#fff0bb','#9d9ab7','#6c7292','#374364'],
+ ['#98cfcd','#ffffca','#66a699','#408581','#143f4d'],['#f4a070','#fddc80','#c46749','#974957','#452f46'],
+ ['#435581','#fff2c5','#6776a1','#394265','#202f48'],['#263b50','#f4dd94','#526e76','#364f4b','#182e35'],
+ ['#f5c3b3','#ffeaae','#ce806d','#966d6e','#593d46'],['#eac487','#fdf2b6','#92a368','#678553','#2c5243']
+];
+function landscape(n,wide=false) {
+ const [sky,sun,ridge,hill,front]=palettes[n];
+ const w=wide?620:240, x=wide?395:90+(n*41)%100, y=wide?128:127;
+ const pine=(a,b,h,c)=>'<path transform="translate('+a+' '+b+') scale('+h/100+')" fill="'+c+'" d="M-3 0v-15h-27l15-25h-8l14-24h-6L0-100l15 36H9l14 24h-9l17 25H3V0Z"/>';
+ const trees=(k,count,Y,spread,c)=>Array.from({length:count},(_,i)=>pine(k+i*spread,Y+5*Math.sin(i),28+(i*29+n*16)%52,c)).join('');
+ const fox='<g transform="translate('+x+' '+y+') scale('+(wide?1.25:.83)+')"><path fill="#d95122" d="M0 0Q-41 14-50-25Q-40-6-14-13Z"/><path fill="#fff4d5" d="M-50-25q8 12 19 11l-8 4 6 7q-14-5-17-22"/><path fill="#e9612a" d="M-19 0Q-19-19-9-24L4-26 10 0Z"/><path fill="#fff4d5" d="M0 0Q-7-10-1-21L7-23 10 0Z"/><path fill="#ee7029" d="M-12-18-17-47-4-38 10-39 20-50 19-30 26-26 9-18Z"/><path fill="#faf0ce" d="M-13-27Q-3-30 10-23L21-29 26-26 10-17-7-19Z"/><path stroke="#24332f" stroke-width="2.2" d="m8-32 2 1m8-2 1 1"/><circle fill="#203a35" cx="24" cy="-27" r="2.5"/><path d="M-10-20h19l2 5h-22l-12 10-1-8z" fill="#34496e"/><g transform="translate(14 -22) rotate(16)"><rect width="18" height="12" fill="#fffce5"/><path fill="none" stroke="#ae8562" d="m0 0 9 7 9-7"/></g></g>';
+ const cabin='<g transform="translate('+(w-(wide?130:62))+' 102)"><path fill="#edb66d" d="M-28 0v-32L0-54l28 22V0Z"/><path fill="#a34732" d="M-36-28 0-60 36-28Z"/><path fill="#7a4632" d="M-6 0v-20H6V0Z"/><path fill="#fff3bb" d="M-22-22h10v11h-10zm34 0h10v11H12z"/><path fill="#a34732" d="M14-42v-15h7v21Z"/></g>';
+ const moon=wide?302:46+n*31%150;
+ const stars=Array.from({length:22},(_,i)=>'<circle cx="'+(i*67%w)+'" cy="'+(i*41%70)+'" r="'+(i%3?1:2)+'" fill="#ffeeaf"/>').join('');
+ const lake=[3,6].includes(n);
+ const hills=Array.from({length:9},(_,i)=>'L'+(w*i/8)+' '+(40+(i*29+n*13)%52)).join(' ');
+ return '<svg aria-hidden="true" class="art" viewBox="0 0 '+w+' 156" preserveAspectRatio="xMidYMid slice"><rect width="100%" height="100%" fill="'+sky+'"/>'+
+ '<circle cx="'+moon+'" cy="'+(wide?54:42)+'" r="'+(wide?38:23)+'" fill="'+sun+'"/>'+
+ (n===8||n===9?stars:'<path d="M30 37q6-2 10 3 4-7 10-6m2-10q5-1 8 3 3-5 9-5" stroke="'+front+'" stroke-width="2" fill="none"/>')+
+ '<path fill="'+ridge+'" d="M0 109'+hills+'V156H0Z"/><path fill="'+hill+'" d="M0 91Q70 65 118 93T240 90T400 94T620 74V156H0Z"/>'+
+ trees(1,wide?22:9,103,29,hill)+(lake?'<path fill="#9ccecb" d="M0 93h240v38H0z"/><path stroke="#fdf3bd" stroke-width="2" d="M24 100h38m-8 5h29m50 8h21m20-11h52"/>':'')+
+ (wide||[0,9,11].includes(n)?cabin:'')+
+ '<path fill="'+front+'" d="M0 114Q56 139 110 123T233 119T345 120T463 114T620 115V156H0Z"/>'+
+ trees(0,3,132,18,front)+pine(w-13,125,105,front)+pine(w-36,128,68,front)+
+ (wide?trees(160,4,148,24,front):'')+
+ (n===4?'<path d="M67 119 72 65 82 65 88 119Z" fill="#ffecbb"/><path d="m56 48 41 41m0-41L56 89" stroke="#813d2f" stroke-width="8"/>':'')+
+ (n===3?'<path d="M42 116q72-38 161 0" stroke="#845c41" stroke-width="7" fill="none"/>':'')+
+ fox+Array.from({length:27},(_,i)=>'<path stroke="'+sun+'" stroke-width="2" d="M'+(i*37%w)+' '+(135+i*37%21)+'l3-3"/>').join('')+'</svg>';
+}
+$('.hero').insertAdjacentHTML('afterbegin',landscape(0,true));
+$('#reset').insertAdjacentHTML('afterbegin',icon('reset'));
+const button=(act,label,symbol,style='primary')=>'<button data-act="'+act+'" class="btn block '+style+'">'+icon(symbol)+label+'</button>';
+const metric=(label,value,warn=false)=>'<div class="metric '+(warn?'warn':'')+'">'+icon(warn?'alert':'check')+label+'<b class="'+(warn?'warn':'')+'">'+value+'</b></div>';
+const badge=(pass)=>'<span class="status '+(pass?'good':'')+'">'+icon(pass?'check':'alert')+(pass?'通过 · PASS':'未通过 · FAIL')+'</span>';
+const title=(a,b='')=>'<div class="section-title row apart"><h2>'+a+'</h2>'+b+'</div>';
+const definition=rows=>'<dl>'+rows.map(([k,v])=>'<div><dt>'+k+'</dt><dd>'+v+'</dd></div>').join('')+'</dl>';
+function result() {
+ const count=done?0:edits.length;
+ const bars=assets.map(a=>'<i class="'+(!done&&a.miss.length?'warn':'')+'"></i>').join('');
+ const checks=Object.entries(fields).map(([key,name])=>{
+  const missingCount=done?0:assets.filter(a=>a.miss.includes(key)).length;
+  return metric(name,(12-missingCount)+'/12',missingCount>0);
+ }).join('');
+ return '<aside class="panel result">'+title('交付检查',badge(done))+
+  '<div class="score"><div class="row apart"><h3>'+(count?'待补充的文件':'已满足全部规则')+'</h3><span><strong '+(done?'style="color:var(--green)"':'')+'>'+count+'</strong> / 12 张</span></div><div aria-hidden="true" class="track">'+bars+'</div></div>'+
+  '<div class="checks">'+checks+metric('页码覆盖','12/12')+metric('重复文件','0')+'</div>'+
+  '<div class="actions">'+(done?button('3','查看核验结果','shield'):button('2','查看修改清单','pen'))+button('download','下载示例报告','download','secondary')+'</div>'+
+  '<p class="central dim">读取完成 12/12 · 报告格式为 Markdown</p></aside>';
+}
+function audit(){
+ const list=filter?edits:assets;
+ const choice=done?'<span class="status good">交付批次</span>':'<div class="toggle"><button data-act="all" aria-pressed="'+!filter+'">全部 12</button><button data-act="issues" aria-pressed="'+filter+'">待补充 4</button></div>';
+ const tiles=list.map(a=>{
+  const warn=!done&&a.miss.length;
+  return '<button class="tile" data-page="'+Number(a.page)+'">'+landscape(Number(a.page))+'<span class="tag">'+a.page+'</span><b>'+a.file+'</b><small class="'+(warn?'warn':'')+'"><i class="dot"></i>'+(warn?'缺'+a.miss.map(k=>fields[k]).join('、'):'字段齐全')+'</small></button>';
+ }).join('');
+ return '<div class="layout audit"><section class="panel">'+title('绘本页图',choice)+'<div class="tiles">'+tiles+'</div><p class="central dim">选择页图查看元数据 · '+(done?'已将 4 张模拟副本与 8 张未改动的页面合并复查':'页码优先读取内嵌字段，缺少时从文件名提取')+'</p></section>'+result()+'</div>';
+}
+function inspect(){
+ const a=assets[selected];
+ const selector='<select aria-label="选择页图" id="page">'+assets.map((s,i)=>'<option value="'+i+'" '+(i===selected?'selected':'')+'>'+s.file+'</option>').join('')+'</select>';
+ const rows=Object.entries(fields).map(([key,name])=>[name,!done&&a.miss.includes(key)?'<span class="missing">未读取到</span>':a.values[key]]);
+ return '<div class="layout"><section class="panel preview">'+title('查看页图',selector)+landscape(selected)+
+ '<div class="row apart" style="margin-top:15px"><button class="btn secondary" data-act="prev">'+icon('prev')+'上一张</button><span class="dim">'+(selected+1)+' / 12</span><button class="btn secondary" data-act="next">下一张'+icon('next')+'</button></div></section>'+
+ '<section class="panel">'+title('元数据','<span class="status good">'+(done&&a.miss.length?'副本':'原件')+'</span>')+
+ definition([['文件名',a.file],['图片尺寸','2400 × 1560 px'],['页码',a.page+(selected%2?' · 从文件名提取':' · 内嵌字段')],...rows,['内容类别','插画 · 虚构角色']])+
+ '<p class="dim">内容类别由示例创作者声明。元数据无法单独证明创作方式。</p>'+button('0','返回交付盘点','grid','secondary')+'</section></div>';
+}
+function plan(){
+ const changes=edits.map(a=>'<div class="change">'+landscape(Number(a.page))+'<div><h3>'+a.file+'</h3>'+
+ a.miss.map(key=>'<p class="edit"><em>新增</em>'+fields[key]+' <code>'+key+'</code><span class="dim">未读取到 →</span>'+a.values[key]+'</p>').join('')+'</div></div>').join('');
+ return '<div class="layout"><section class="panel">'+title('逐文件修改清单','<span class="dim">4 张 · 7 处新增</span>')+changes+'</section><aside class="panel">'+title(done?'已确认计划':'确认修改')+
+ '<p class="note">示例创作者已提供署名和版权信息，并逐张确认这些图片为虚构角色插画。</p>'+
+ definition([['输入','原稿/ 中列出的 4 张页图'],['输出','副本/ · 保留文件名'],['存储方式','嵌入独立副本'],['保护范围','原件、像素和未指定字段']])+
+ (done?button('3','查看核验结果','shield'):'<label><input type="checkbox" id="approve">我已核对以上 4 个文件、全部目标值与输出位置。</label><button class="btn primary block" disabled data-act="apply">'+icon('shield')+'确认并模拟写入副本</button>')+
+ button('0','返回盘点','prev','secondary')+'<p class="central dim">仅在本页模拟，不写入本机文件。</p></aside></div>';
+}
+function verify(){
+ if(!done)return '<section class="panel state">'+icon('shield')+'<h2>等待确认修改清单</h2><p>模拟写入副本后，可以在这里查看每个文件的核验结果。</p><button class="btn primary" data-act="2">'+icon('pen')+'查看修改清单</button></section>';
+ return '<div class="layout"><section class="panel">'+title('副本核验','<span class="status good">4 / 4 核验通过</span>')+
+ '<p class="note">7 个新增字段均已读回。4 份副本的画面和受保护属性保持一致，原件 SHA256 未变。</p><br>'+
+ edits.map(a=>'<div class="change">'+landscape(Number(a.page))+'<div><h3>副本/'+a.file+'</h3><p class="dim">'+a.miss.map(k=>fields[k]).join('、')+'已读回 · 原件未变</p><code>embedded_verified</code></div></div>').join('')+'</section>'+
+ '<aside class="panel">'+title('重新盘点',badge(true))+'<p>复查 4 张模拟副本和另外 8 张原稿，12 张页图均符合本次交付要求。</p><hr>'+metric('页码覆盖','00–11')+metric('必填字段完整','12/12')+metric('重复文件','0')+metric('读取失败','0')+button('0','查看交付批次','grid')+button('download','下载示例报告','download','secondary')+'</aside></div>';
+}
+function report(){
+ const lines=['# 山林里的邮局 · 示例交付检查','','离线模拟数据，仅用于演示。','',done?'交付批次通过（PASS）。包含 4 张模拟副本和 8 张原稿。':'原稿未通过（FAIL）。4 张文件缺少必填项。','',
+ '读取完成 12/12。页码 00–11，未发现缺页、重页、页码冲突、重复素材编号或完全重复文件。','必填内容为作者、来源、版权和素材编号。','','| 页图 | 页码来源 | 缺少字段 |','| --- | --- | --- |'];
+ for(const a of assets)lines.push('| '+a.file+' | '+(Number(a.page)%2?'文件名':'内嵌')+' | '+(!done&&a.miss.length?a.miss.map(k=>fields[k]).join('、'):'无')+' |');
+ const link=document.createElement('a');
+ link.href=URL.createObjectURL(new Blob([lines.join('\n')+'\n'],{type:'text/markdown;charset=utf-8'}));
+ link.download=done?'绘本示例-复查.md':'绘本示例-交付盘点.md';
+ link.click();
+ setTimeout(()=>URL.revokeObjectURL(link.href),1500);
+}
+function render(){
+ $('nav').innerHTML=scenes.map(([sym,label],i)=>'<button data-act="'+i+'" '+(i===tab?'aria-current="page"':'')+'>'+icon(sym)+label+'</button>').join('');
+ $('#stage').innerHTML=[audit,inspect,plan,verify][tab]();
+ const cli='python3 scripts/media_metainfo.py ';
+ const directory=done&&assets[selected].miss.length?'副本':'原稿';
+ const commands=[
+  'inventory '+(done?assets.map(s=>'"./'+(s.miss.length?'副本':'原稿')+'/'+s.file+'"').join(' '):'"./原稿"')+' --page-from-filename --expected-pages 0-11 --require creator,source,rights,asset_id --markdown '+(done?'recheck':'report')+'.md',
+  'inspect "./'+directory+'/'+assets[selected].file+'"',
+  'init-config '+edits.map(a=>'"./原稿/'+a.file+'"').join(' ')+' --output draft.json --output-dir ./副本\n# 补齐草稿里的审阅、目标字段与输出目录，另存为 config.json。\n'+cli+'plan config.json --report plan.json',
+  '# 仅在完整清单已获得明确确认后执行。\n'+cli+'apply config.json --confirmed-plan plan.json --report result.json'
+ ];
+ $('#example').textContent=(tab===3?'':cli)+commands[tab];
+}
+document.addEventListener('click',event=>{
+ const button=event.target.closest('button');
+ if(!button)return;
+ const action=button.dataset.act;
+ if(action==='download'){report();return;}
+ if(action==='all'||action==='issues'){filter=action==='issues';render();$('button[aria-pressed=true]').focus({preventScroll:true});return;}
+ if(action==='reset'){tab=selected=0;done=filter=false;$('details').open=false;}
+ else if(action==='apply'){if(!$('#approve')?.checked)return;done=true;filter=false;tab=3;}
+ else if(action==='prev'||action==='next'){selected=(selected+(action==='prev'?11:1))%12;}
+ else if(button.hasAttribute('data-page')){selected=Number(button.dataset.page);tab=1;}
+ else tab=Number(action);
+ render();
+ if(action==='prev'||action==='next'){$('[data-act="'+action+'"]').focus({preventScroll:true});return;}
+ $('nav [aria-current]').focus({preventScroll:true});
+ if(action==='reset')window.scrollTo(0,0);
+ else if($('nav').getBoundingClientRect().top<0)$('nav').scrollIntoView();
+});
+document.addEventListener('change',event=>{
+ if(event.target.id==='approve')$('[data-act="apply"]').disabled=!event.target.checked;
+ if(event.target.id==='page'){selected=Number(event.target.value);render();$('#page').focus({preventScroll:true});}
+});
+render();
+</script>
+</body>
+</html>

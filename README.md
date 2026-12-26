@@ -1,10 +1,16 @@
-# JK Media Metainfo
+# Jacky的媒体元数据管理工具 · JK Media Metainfo
 
 在本地**查看元信息、盘点交付素材、编辑描述性元数据**，支持图片、视频和 MP3。查看与盘点直接出结果。编辑先预检并列出完整修改清单，经确认后写入独立副本或保存配套 JSON。
 
 你可以用自然语言请 Agent 执行，也可以在终端传入文件、目录或 JSON 配置。
 
 **预检不是AI生成鉴定。** 没有AI标识不能证明是实拍；画面写实也不代表照片真实。遇到无法判断的内容，保留“未知”，先补充来源依据。
+
+**v1.0.0** · [打开离线绘本演示](demo/index.html) · [版本记录](CHANGELOG.md)
+
+下载后可直接在浏览器打开 `demo/index.html`，从盘点 12 张页图开始，核对并模拟修改 4 张问题页，再下载示例报告。页面完全使用虚构数据，不访问本地素材。
+
+**升级提示**　旧配置的 `version: 1` 保持不变。脚本调用需要改两处。先用 `plan --report` 保存计划，经用户确认后将同一文件传给 `apply --confirmed-plan`。只有旧版计划的任务请重新生成。
 
 ## 目录
 
@@ -84,7 +90,7 @@
 
 ## 2. 工具与安装
 
-先进入安装后的 Skill 目录，不依赖开发者机器的固定路径。
+先进入安装后的 Skill 目录，不依赖开发者机器的固定路径。以下示例的 `python3` 均指通过 `doctor` 检查的解释器。系统默认版本低于 3.10 时，可用已安装的较新 Python 建立独立环境，例如 `python3.11 -m venv .venv`，此后统一用 `.venv/bin/python` 或 Windows 的 `.venv/Scripts/python.exe`。
 
 ### Agent 与系统兼容
 
@@ -200,7 +206,9 @@ Windows将python3换为 `py -3` 或python。只读查看需要Python与ExifTool�
 
 Agent按“字段／值”列出文件信息及实际读取到的尺寸、格式、方向、颜色、DPI、标题、描述、作者、关键词、来源、版权、相机、镜头、拍摄时间和GPS等；保留标签名及分组以便核对。JSON中的 `metadata` 为本工具映射的描述性字段，`raw_metadata` 为ExifTool读取的原始标签，并非只有可修改的字段才能查看。要求“全部元信息”时完整展示原始标签，过长时分段或提供完整报告。
 
-未返回的字段说明“未读取到”；依赖缺失或解析失败时说明读取不完整，不把空值当成没有元数据。只读命令不改动原图，不生成修改副本或旁车；只有显式提供report才保存报告。展示结果后结束，不自动进入修改流程。目录及多文件同样可用inspect，最多512个。
+批量 `inspect` 和 `precheck` 遇到读取异常会保留其他文件的结果。查看逐文件 `metadata_precheck_complete`、`read_issues` 和 `precheck_status`。部分读取退出码为 2，读取告警、媒体类型不符、缺少相应读取依赖时禁止嵌入。
+
+未返回的字段说明“未读取到”；依赖缺失或解析失败时说明读取不完整，不把空值当成没有元数据。只读命令不改动原图，不生成修改副本或旁车；只有显式提供 `--report` 才保存报告。展示结果后结束，不自动进入修改流程。目录及多文件同样可用inspect，最多512个。
 
 ### 素材盘点与交付检查（只读）
 
@@ -218,9 +226,39 @@ python3 scripts/media_metainfo.py inventory "/绘本/PB-30" "/绘本/shared/11.p
 - `duplicate_page` 和 `duplicate_asset_id` 列出同批中重复的页码、内嵌素材编号及全部对应文件。纯数字页码 `01` 和 `1` 算同一页，素材编号去掉首尾空白后按原文字比较。建议每个绘本版本单独盘点。
 - 页码默认从内嵌 `page` 读取。加 `--page-from-filename` 后，缺内嵌页码的文件可以使用纯数字文件名（如 `07.png`），或以数字加连字符、下划线或空格开头的文件名（如 `07-末页.png`）。每条文件记录的 `page_source` 标为 `embedded`（内嵌）、`filename`（文件名）或 `null`（未取得页码）。
 - `files_with_page` 和 `files_with_asset_id` 显示两项检查的覆盖数。空值不参与比较，旁车与项目文档不参与盘点。
-- `unreadable` 记录依赖缺失或读取失败的文件。这些文件不计为缺字段，其他可读文件照常出结果。读取不完整时命令退出码为 `2`，完整读到后发现缺项或重复仍返回 `0`。
+- `unreadable` 记录依赖缺失或读取失败的文件。这些文件不计为缺字段，其他可读文件照常出结果。读取不完整时命令退出码为 `2`。未指定交付规则时，完整读到后即使发现缺项或重复仍返回 `0`。
 
-读取需要 ExifTool。MP3 需 Mutagen 读取完整标签，MKV 需 `mkvextract` 读取自定义字段。盘点不修改媒体，不生成媒体副本或旁车。
+ExifTool 返回的数字外观文本按字符串保留，避免丢失编号的前导零。读取需要 ExifTool。MP3 需 Mutagen 读取完整标签，MKV 需 `mkvextract` 读取自定义字段。盘点不修改媒体，不生成媒体副本或旁车。
+
+### 按交付要求验收
+
+```bash
+python3 scripts/media_metainfo.py inventory "./绘本素材" --page-from-filename \
+  --expected-pages 0-11 --require creator,source,rights,asset_id \
+  --report "./inventory.json" --markdown "./inventory-report.md"
+```
+
+- `--expected-pages` 接受非负整数闭区间，含首尾最多 512 页。上例要求从 00 到 11。缺页、越界、缺页码、非数字页码分别列出。没有指定范围时不推断起止页。
+- `--require` 用逗号列出[可编辑字段键](references/fields.md)。额外支持 `source`，表示符合上文任一来源记录。`source_url` 仅检查这一项。`rights` 也接受 EXIF、IPTC、PNG 的版权记录。检查只说明读到字段，不能证明授权有效。
+- 指定任一规则即同时检查重复页码、重复编号和内容完全重复的文件（整文件 SHA256 一致）。`--page-from-filename` 还会检查文件名与内嵌页码冲突，`01` 和 `1` 等价，冲突时内嵌值仍优先。未要求的缺项仅提示。相似图片、重新压缩或标签不同的文件可能具有不同的指纹。
+- `status` 仅表示读取情况。`delivery_status` 表示按规则验收的结果，未启用为 `null`。`delivery_reasons` 对应报告中的问题列表。`missing_page` 列出无页码文件，`missing_pages` 列出未覆盖的预期页号。`missing_fields` 按文件列出缺失的必填字段。
+- `--markdown` 和 `--report` 都是可选项，路径要互异且尚不存在。报告含路径和可能的错误信息，分享前应脱敏。
+
+| 交付结果 | 命令退出码 | 下一步 |
+|---|---|---|
+| PASS | 0 | 本次指定规则通过 |
+| FAIL | 1 | 完整读取后发现违反规则的项目，按清单核对 |
+| INCOMPLETE | 2 | 有读取异常，先解决再复查。命令自身出错或被拒绝也会返回 2 |
+
+### 批量生成配置草稿
+
+```bash
+python3 scripts/media_metainfo.py init-config "./绘本素材" --page-from-filename --output "./draft.json"
+```
+
+草稿固定本次展开后的实际文件清单，逐文件记录 SHA256，保留空白依据和修改字段。目录以后新增的文件不在清单内，批次有变化请重新生成。终端列出 `current`、`read_issues` 和 `suggested_page`，页码建议不自动写入。`--output-dir` 默认 `./output`，相对路径基于草稿位置。需要配套 JSON 时显式加 `--storage sidecar`。
+
+补全每个文件的分类、人物范围、依据及要修改的字段。没有修改需求的文件需同时从 `inputs` 和 `per_file` 移除。完成后按下方步骤生成并确认计划。核验后对交付批次重新运行相同的 `inventory` 规则，部分修改时仅选已核验的副本和其余未改原件，避免同时计入同一页的原件和副本。旁车字段不参与媒体内嵌检查。
 
 ### 单文件与目录批量
 
@@ -279,12 +317,12 @@ python3 scripts/media_metainfo.py plan "./metadata.json" --report "./plan-report
 ### 第四步：执行修改
 
 ```bash
-python3 scripts/media_metainfo.py apply "./metadata.json" --report "./apply-report.json"
+python3 scripts/media_metainfo.py apply "./metadata.json" --confirmed-plan "./plan-report.json" --report "./apply-report.json"
 ```
 
 运行 `apply` **之前必须先展示完整修改清单，等待用户明确确认**，即使用户已提供JSON或最初说了“帮我修改”。清单包括实际输入文件与数量、输出位置、嵌入／旁车方式，以及用户要求的全部字段：中文名、配置键、当前值、新增／替换／删除操作和目标值。批量公共字段注明适用文件，逐文件差异全部列明；较长时附完整可读清单，不截断。不支持或缺少依据的要求也列出原因，先解决阻断项再确认。
 
-确认同一份清单后整批执行，不逐文件重复询问。文件范围、内容SHA256、字段、目标值、输出位置或存储方式变化时，更新清单并重新确认。执行前核对文件列表和SHA256与确认时一致。`apply`会重新预检，写入副本并读回，原件不覆盖。该确认流程由Agent执行；纯终端直接调用apply不会弹出确认。
+确认同一份清单后整批执行，不逐文件重复询问。文件范围、内容SHA256、字段、目标值、输出位置或存储方式变化时，更新清单并重新确认。执行前核对文件列表和SHA256与确认时一致。`apply`会重新预检，写入副本并读回，原件不覆盖。`changes` 为每个操作给出 `before`、`after` 和 `operation`（`add`、`replace`、`remove`）。`plan_id` 绑定版本与计划内容，包括文件和 SHA256、目标位置、存储方式、审阅记录与修改值。`apply` 重新计算并比较，缺少已确认计划、计划被改动或范围变化时拒绝执行。该检查用于避免误用旧计划，不能替代人工授权或证明确认人的身份。终端不会弹出确认窗口，请先核对计划。
 
 **示例里的网址和校验值只用于说明格式，不是任何实际素材的来源或预检结果。** 替换后再使用。
 
@@ -374,9 +412,9 @@ python3 scripts/media_metainfo.py interactive "/素材目录/图片.png" \
 依次输入类别、人物范围、依据、`set` JSON对象、`remove` JSON数组。程序把当前SHA256写入配置，保存配置后退出，不马上写入媒体。然后运行：
 
 ```bash
-python3 scripts/media_metainfo.py plan "./我的修改.json"
+python3 scripts/media_metainfo.py plan "./我的修改.json" --report "./我的计划.json"
 # 核对并确认修改清单后执行
-python3 scripts/media_metainfo.py apply "./我的修改.json" --report "./我的修改结果.json"
+python3 scripts/media_metainfo.py apply "./我的修改.json" --confirmed-plan "./我的计划.json" --report "./我的修改结果.json"
 ```
 
 终端模式不含AI视觉模型，需要你自己查看画面并填写分类。`--storage sidecar` 可用于生成配套记录。
@@ -425,7 +463,7 @@ CLI始终显式传入配置路径，**脚本不会自动搜索、加载或合并
 python3 scripts/media_metainfo.py precheck "/素材目录" --report "./precheck.json"
 python3 scripts/media_metainfo.py plan "./config/metadata.json" --report "./plan.json"
 # 阅读完整清单并确认后，再执行下一条
-python3 scripts/media_metainfo.py apply "./config/metadata.json" --report "./apply.json"
+python3 scripts/media_metainfo.py apply "./config/metadata.json" --confirmed-plan "./plan.json" --report "./apply.json"
 ```
 
 Windows将python3替换为 `py -3` 或当前环境的python。示例报告名已存在时请更换；程序不会覆盖。升级或重新安装前单独备份个人固定配置，升级后恢复并核对字段兼容性，不直接把新模板覆盖个人配置。
@@ -583,7 +621,7 @@ python3 scripts/media_metainfo.py precheck "/素材/lesson-01.mp3" --report "./m
 ```bash
 python3 scripts/media_metainfo.py plan "./config/metadata.json" --report "./mp3-plan.json"
 # 展示完整修改清单，等待用户确认后执行
-python3 scripts/media_metainfo.py apply "./config/metadata.json" --report "./mp3-apply.json"
+python3 scripts/media_metainfo.py apply "./config/metadata.json" --confirmed-plan "./mp3-plan.json" --report "./mp3-apply.json"
 ```
 
 成功时报告 `embedded_verified`。按输出报告给出的实际路径运行inspect核对；若沿用示例输出目录，则为：
@@ -670,6 +708,8 @@ Agent示例：“批量整理 `/素材/音频目录` 中的MP3，作者使用我
 
 ```text
 jk-media-metainfo/
+├── CHANGELOG.md
+├── demo/index.html
 ├── SKILL.md
 ├── README.md
 ├── config/
@@ -677,6 +717,7 @@ jk-media-metainfo/
 │   └── metadata.json          # 本地个人配置，不提交
 ├── agents/openai.yaml
 ├── scripts/
+│   ├── delivery.py
 │   ├── media_metainfo.py
 │   └── exiftool-jk.config
 ├── references/
@@ -689,9 +730,9 @@ jk-media-metainfo/
     └── mp3-batch-metadata.json
 ```
 
-当前版本：0.3.0。本Skill在本项目目录维护，通过路径使用，不自动安装全局副本。Python负责参数和安全规则，ExifTool/MKVToolNix负责写入，Pillow/ffprobe负责保护核验。
+当前版本 1.0.0。本Skill在本项目目录维护，通过路径使用，不自动安装全局副本。Python负责参数和安全规则，ExifTool/MKVToolNix负责写入，Pillow/ffprobe负责保护核验。
 
-当前机器为macOS Apple Silicon。具体依赖是否可用以doctor为准；Windows/Linux安装方案不代表已经在这两种系统运行验证。实际完成的本地使用记录另见 `IMPLEMENTATION-STATUS.md`，不要把代码中声明的能力当作所有格式已实测。
+在源码目录运行 `python3 -B -m unittest discover -s tests -v`。依赖不全时部分集成测试会跳过。测试使用合成媒体和临时目录，实际已验证的范围见[版本记录](CHANGELOG.md)。个人配置、素材、运行报告和构建产物请存入本地忽略目录，提交前检查 `git status`。
 
 官方资料：
 

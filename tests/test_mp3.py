@@ -4,12 +4,15 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location('media', Path(__file__).parents[1] / 'scripts/media_metainfo.py')
 media = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(media)
+with patch.object(sys, 'path', [str(Path(__file__).parents[1] / 'scripts'), *sys.path]):
+    spec.loader.exec_module(media)
 
 
 class MP3DiscoveryTests(unittest.TestCase):
@@ -109,7 +112,6 @@ class MP3IntegrationTests(unittest.TestCase):
         self.assertNotEqual(before, media.mp3_content(self.src, {'title': 'changed'}, []))
 
     def test_untagged_mp3_and_cli(self):
-        import sys
         from mutagen.id3 import delete
         delete(self.src, delete_v1=True, delete_v2=True)
         self.assertEqual(self.apply(self.job())['status'], 'embedded_verified')
@@ -120,7 +122,10 @@ class MP3IntegrationTests(unittest.TestCase):
                                      'output_dir': str(self.root / 'cli'), 'set': job['set'],
                                      'review': job['review']}), encoding='utf-8')
         for command, arg in [('precheck', self.src), ('plan', config), ('apply', config)]:
-            result = subprocess.run([sys.executable, str(script), command, str(arg)],
+            plan_file = self.root / 'confirmed.json'
+            options = {'precheck': [], 'plan': ['--report', str(plan_file)],
+                       'apply': ['--confirmed-plan', str(plan_file)]}
+            result = subprocess.run([sys.executable, '-B', str(script), command, str(arg), *options[command]],
                                     capture_output=True, text=True, check=True)
             report = json.loads(result.stdout)
             if command == 'precheck':

@@ -1,13 +1,15 @@
 import importlib.util
 import json
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location('media', Path(__file__).parents[1] / 'scripts/media_metainfo.py')
 media = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(media)
+with patch.object(sys, 'path', [str(Path(__file__).parents[1] / 'scripts'), *sys.path]):
+    spec.loader.exec_module(media)
 
 
 class BatchTests(unittest.TestCase):

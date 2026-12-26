@@ -29,6 +29,28 @@ htmlcov/
 .vscode/
 *.swp
 *.swo
+
+# 旧版机器环境记录
 /IMPLEMENTATION-STATUS.md
-# Personal metadata configuration; keep the distributable template
-/config/metadata.json
+
+# 演示目录与本地临时文件
+._*
+/demo/**/*.tmp
+/demo/**/*~
+/demo/**/~$*
+
+# 仅本机使用的素材、配置草稿、报告和发布包
+/media/
+/examples/media/
+/examples/output/
+/config/output/
+/config/*.json
+!/config/metadata.example.json
+/*.json
+/*.zip
+/*report*.md
+/*inventory*.md
+/recheck.md
+*.local.json
+*.metadata.json
+*.tags.xml

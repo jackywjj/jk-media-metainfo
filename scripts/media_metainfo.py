@@ -16,8 +16,13 @@ import sys
 import tempfile
 import xml.etree.ElementTree as ET
 
+if __package__:
+    from . import delivery
+else:
+    import delivery
+
 BASE = pathlib.Path(__file__).resolve().parent
-VERSION = '0.3.0'
+VERSION = '1.0.0'
 MAX_FILES = 512
 MIN_VERSIONS = {'python': (3, 10), 'Pillow': (10, 4), 'mutagen': (1, 47), 'exiftool': (13, 0),
                 'ffprobe': (6, 0), 'ffmpeg': (6, 0), 'mkvextract': (80, 0), 'mkvpropedit': (80, 0)}
@@ -112,13 +117,11 @@ def exif_cmd(args):
     return [executable('exiftool', args), '-config', str(BASE / 'exiftool-jk.config')]
 
 
-def read_exif(path, args, *, quote_numbers=False):
+def read_exif(path, args):
     if not executable('exiftool', args, False):
         return {}
-    options = ['-j', '-G1', '-s', '-struct']
-    if quote_numbers:
-        # Page and asset identifiers are text even when ExifTool sees a number.
-        options += ['-api', 'StructFormat=JSONQ']
+    # Keep leading zeros in page and asset IDs across plans, readback and delivery reports.
+    options = ['-j', '-G1', '-s', '-struct', '-api', 'StructFormat=JSONQ']
     data = json.loads(run(exif_cmd(args) + options + ['--', str(path)]))
     return data[0]
 
@@ -342,29 +345,31 @@ def inspect(path, args, *, require_complete=False):
         raise Refused('输入必须为本地普通文件。')
     kind = media_type(path)
     first_hash = sha(path)
-    raw = read_exif(path, args, quote_numbers=require_complete)
-    if require_complete:
-        if not raw:
-            raise Refused('缺少工具：exiftool；无法完成素材盘点。')
+    raw = read_exif(path, args)
+    issues = []
+    if not raw:
+        issues.append('缺少工具：exiftool；元数据读取不完整。')
+    else:
         read_issue = raw.get('ExifTool:Error') or raw.get('ExifTool:Warning')
         if read_issue:
-            raise Refused('ExifTool 读取不完整：' + str(read_issue))
+            issues.append('ExifTool 读取不完整：' + str(read_issue))
         mime_type = raw.get('File:MIMEType', '')
         if not mime_type.startswith(kind + '/'):
-            raise Refused('实际文件类型与媒体类别不符：' + (mime_type or '未知'))
-    normal = {}
-    for field, (tag, _) in FIELDS.items():
-        if tag in raw:
-            normal[field] = raw[tag]
-    if path.suffix.lower() == '.mkv' and executable('mkvextract', args, require_complete):
-        _, stored = mkv_metadata(path, args)
-        normal.update(stored)
+            issues.append('实际文件类型与媒体类别不符：' + (mime_type or '未知'))
+    normal = {field: raw[tag] for field, (tag, _) in FIELDS.items() if tag in raw}
+    if path.suffix.lower() == '.mkv':
+        if executable('mkvextract', args, False):
+            _, stored = mkv_metadata(path, args)
+            normal.update(stored)
+        else:
+            issues.append('缺少 mkvextract，无法读取 MKV 自定义字段。')
     if kind == 'audio':
         try:
             normal.update(mp3_metadata(path))
         except Refused as exc:
-            if require_complete or '需要mutagen' not in str(exc):
-                raise
+            issues.append(str(exc))
+    if issues and require_complete:
+        raise Refused('；'.join(issues))
     signals = []
     for key, value in raw.items():
         name = key.lower()
@@ -377,11 +382,14 @@ def inspect(path, args, *, require_complete=False):
                 signals.append({'tag': key, 'value': value, 'strength': 'review_hint'})
     if normal.get('content_kind') in ('ai_generated', 'mixed', 'illustration'):
         signals.append({'tag': 'content_kind', 'value': normal['content_kind'], 'strength': 'metadata_declaration'})
-    signed = any(('jumbf' in k.lower() or 'c2pa' in k.lower()) for k in raw) if raw else None
+    signed = any('jumbf' in k.lower() or 'c2pa' in k.lower() for k in raw)
+    if not signed and issues:
+        signed = None
     if sha(path) != first_hash:
         raise Refused('读取期间文件发生变化，请重试只读预检。')
     return {'path': str(path), 'input_sha256': first_hash, 'bytes': path.stat().st_size,
             'media_type': kind, 'metadata_tool_available': bool(raw),
+            'metadata_precheck_complete': not issues, 'read_issues': issues,
             'metadata': normal, 'raw_metadata': raw, 'ai_signals': signals,
             'signed_or_c2pa_detected': signed,
             'review_template': {'kind': 'audio' if kind == 'audio' else 'unknown',
@@ -394,7 +402,12 @@ def has_text(value):
     return any(isinstance(item, str) and item.strip() for item in values)
 
 
-def inventory(files, args, *, page_from_filename=False):
+def filename_page(path):
+    match = re.fullmatch(r'([0-9]+)(?:[-_ ].+)?', path.stem)
+    return match[1] if match else None
+
+
+def inventory(files, args, *, page_from_filename=False, bounds=None, required=()):
     report = {'command': 'inventory', 'status': 'complete', 'count': len(files), 'files': [],
               'page_from_filename': page_from_filename,
               'missing_creator': [], 'missing_source': [], 'unreadable': []}
@@ -411,20 +424,21 @@ def inventory(files, args, *, page_from_filename=False):
                           raw.get('IPTC:By-line'), raw.get('PNG:Author')]
         source_fields = [metadata.get(field) for field in ('source_url', 'original_image_url', 'source_credits')]
         source_fields.extend([raw.get('IPTC:Source'), raw.get('PNG:Source')])
-        if not any(has_text(value) for value in creator_fields):
+        has_creator = any(map(has_text, creator_fields))
+        has_source = any(map(has_text, source_fields))
+        if not has_creator:
             report['missing_creator'].append(entry['path'])
-        if not any(has_text(value) for value in source_fields):
+        if not has_source:
             report['missing_source'].append(entry['path'])
 
         row = {key: entry[key] for key in ('path', 'media_type', 'input_sha256')}
         page = metadata.get('page')
         page = page.strip() if isinstance(page, str) else ''
         page_source = 'embedded' if page else None
-        if not page and page_from_filename:
-            match = re.fullmatch(r'([0-9]+)(?:[-_ ].+)?', path.stem)
-            if match:
-                page = match[1]
-                page_source = 'filename'
+        row['filename_page'] = filename_page(path) if page_from_filename else None
+        if not page and row['filename_page']:
+            page = row['filename_page']
+            page_source = 'filename'
         if page:
             page_key = (page.lstrip('0') or '0') if re.fullmatch(r'[0-9]+', page) else page
             pages.setdefault(page_key, []).append(entry['path'])
@@ -434,6 +448,17 @@ def inventory(files, args, *, page_from_filename=False):
         if asset_id:
             asset_ids.setdefault(asset_id, []).append(entry['path'])
         row.update(page=page or None, page_source=page_source, asset_id=asset_id or None)
+        rights_fields = [metadata.get('rights'), raw.get('IFD0:Copyright'),
+                         raw.get('IPTC:CopyrightNotice'), raw.get('PNG:Copyright')]
+        row['has_rights'] = any(map(has_text, rights_fields))
+        present = {k for k in FIELDS if has_text(metadata.get(k))}
+        if type(metadata.get('rating')) is int:
+            present.add('rating')
+        for key, available in (('creator', has_creator), ('source', has_source),
+                               ('page', page), ('rights', row['has_rights'])):
+            if available:
+                present.add(key)
+        row['missing_fields'] = [key for key in required if key not in present]
         report['files'].append(row)
 
     for field, groups in (('page', pages), ('asset_id', asset_ids)):
@@ -442,7 +467,26 @@ def inventory(files, args, *, page_from_filename=False):
                                         if len(paths) > 1]
     if report['unreadable']:
         report['status'] = 'partial'
+    delivery.enhance(report, bounds, list(required))
     return report
+
+
+def init_config(files, args):
+    output = pathlib.Path(args.output).resolve()
+    draft = {'version': 1, 'inputs': [str(p) for p in files], 'output_dir': args.output_dir,
+             'storage': args.storage, 'set': {}, 'remove': [], 'per_file': []}
+    summary = []
+    for path in files:
+        info = inspect(path, args)
+        draft['per_file'].append({'path': str(path), 'review': info['review_template'], 'set': {}})
+        suggested = None
+        if args.page_from_filename and not has_text(info['metadata'].get('page')):
+            suggested = filename_page(path)
+        summary.append({'path': str(path), 'current': info['metadata'], 'suggested_page': suggested,
+                        'read_issues': info['read_issues'], 'review_required': True})
+    dump(draft, output)
+    return {'command': 'init-config', 'output': str(output), 'count': len(files), 'files': summary,
+            'note': '草稿尚未审阅。填写每个文件的分类和依据，明确 set 或 remove 后重新 plan。'}
 
 
 def check_value(field, value):
@@ -576,6 +620,7 @@ def plan_job(job, args):
     suffix = job['source'].suffix.lower()
     backend = 'sidecar'
     if job['storage'] == 'embedded':
+        issues.extend(data['read_issues'])
         if suffix in EMBED_IMAGE or suffix in ('.mp4', '.mov', '.m4v'):
             backend = 'exiftool'
             if not executable('exiftool', args, False):
@@ -590,6 +635,10 @@ def plan_job(job, args):
                 issues.append(str(exc))
         elif suffix == '.mkv':
             backend = 'mkvpropedit'
+            if set(job['remove']) & set(REMOVE_ONLY):
+                issues.append('MKV不支持清理该标准字段。')
+            if os.path.lexists(job['dest'].with_name(job['dest'].name + '.tags.xml')):
+                issues.append('MKV 标签输出 .tags.xml 已存在，请换目录。')
             for tool in ('mkvextract', 'mkvpropedit', 'exiftool'):
                 if not executable(tool, args, False):
                     issues.append('缺少' + tool)
@@ -602,15 +651,21 @@ def plan_job(job, args):
                 issues.append(str(exc))
         if data['media_type'] == 'video' and not executable('ffprobe', args, False):
             issues.append('视频写入需要ffprobe核验。')
-    if job['dest'].exists():
+    if os.path.lexists(job['dest']):
         issues.append('输出文件已存在；换目录，程序不覆盖。')
     before = data['metadata']
+    changes = {key: {'before': before.get(key), 'after': value,
+                     'operation': 'replace' if key in before else 'add'}
+               for key, value in job['set'].items()}
+    for key in job['remove']:
+        current = data['raw_metadata'].get(REMOVE_ONLY[key]) if key in REMOVE_ONLY else before.get(key)
+        changes[key] = {'before': current, 'after': None, 'operation': 'remove'}
     return {'source': str(job['source']), 'output': str(job['dest']), 'storage': job['storage'],
             'backend': backend, 'input_sha256': data['input_sha256'], 'review': review,
-            'metadata_precheck_complete': data['metadata_tool_available'],
+            'metadata_precheck_complete': data['metadata_precheck_complete'], 'read_issues': data['read_issues'],
             'signed_or_c2pa_detected': data['signed_or_c2pa_detected'],
             'ai_signals': data['ai_signals'], 'issues': issues, 'ready': not issues,
-            'changes': {key: {'before': before.get(key), 'after': value} for key, value in job['set'].items()},
+            'changes': changes,
             'remove': job['remove'], 'raw_before': data['raw_metadata']}
 
 
@@ -679,8 +734,10 @@ def apply_job(job, plan, args):
         dump({'schema': 'jk-media-metainfo/1', 'embedded': False, 'source': str(src),
               'input_sha256': plan['input_sha256'], 'review': job['review'],
               'set': job['set'], 'remove': job['remove']}, dest)
+        if sha(src) != plan['input_sha256']:
+            raise Refused('保存旁车期间原件发生变化，旁车未通过核验。')
         return {'source': str(src), 'output': str(dest), 'status': 'sidecar_saved',
-                'embedded': False, 'source_unchanged': sha(src) == plan['input_sha256']}
+                'embedded': False, 'source_unchanged': True, 'input_sha256': plan['input_sha256']}
     before_content = content_signature(src, args, job['set'], job['remove'])
     with src.open('rb') as original, dest.open('xb') as copy:
         shutil.copyfileobj(original, copy)
@@ -690,7 +747,7 @@ def apply_job(job, plan, args):
         write_mp3(dest, job)
     else:
         write_mkv(dest, job, args)
-    after = inspect(dest, args)
+    after = inspect(dest, args, require_complete=True)
     for field, value in job['set'].items():
         if not tag_value_equal(field, value, after['metadata'].get(field)):
             raise Refused('字段读回不一致：' + field + '；输出副本未通过核验。')
@@ -699,6 +756,9 @@ def apply_job(job, plan, args):
         if field in after['metadata'] or tag in after['raw_metadata']:
             raise Refused('字段删除未通过读回核验：' + field)
     unexpected = protect_metadata(plan['raw_before'], after['raw_metadata'], job['set'], job['remove'])
+    if plan['backend'] == 'exiftool' and src.suffix.lower() in ('.mp4', '.mov', '.m4v'):
+        # Adding container metadata can move mdat. Packet payloads and timing must still match.
+        unexpected = [key for key in unexpected if key != 'QuickTime:MediaDataOffset']
     if plan['backend'] == 'mkvpropedit':
         # MKV stores our fields in a single global JK_METAINFO tag. Other global
         # tag preservation is checked by comparing the original XML below.
@@ -791,7 +851,43 @@ def interactive(args):
     cfg = {'version': 1, 'inputs': [str(src)], 'output_dir': str(pathlib.Path(args.output_dir).resolve()),
            'storage': args.storage, 'review': review, 'set': changes, 'remove': remove}
     dump(cfg, args.save_config)
-    print('配置已保存；先用 plan 查看，再用 apply 执行已确认的修改。')
+    print('配置已保存。用 plan --report 保存清单，确认后用 apply --confirmed-plan 指定该清单。')
+
+
+def plan_fingerprint(plans):
+    payload = json.dumps({'version': VERSION, 'plans': plans}, sort_keys=True,
+                         ensure_ascii=False, separators=(',', ':'))
+    return hashlib.sha256(payload.encode('utf-8')).hexdigest()
+
+
+def check_confirmation(path, report):
+    approved = json.loads(pathlib.Path(path).read_text(encoding='utf-8'))
+    if (not isinstance(approved, dict) or approved.get('command') != 'plan'
+            or approved.get('version') != VERSION or approved.get('ready') is not True
+            or approved.get('plan_id') != report['plan_id']
+            or plan_fingerprint(approved.get('plans')) != report['plan_id']):
+        raise Refused('确认清单无效或计划发生变化，请重新 plan 并确认。')
+
+
+def read_batch(files, args):
+    results = []
+    for path in files:
+        try:
+            result = inspect(path, args)
+        except (Refused, OSError, ValueError, ET.ParseError, subprocess.TimeoutExpired) as exc:
+            result = {'path': str(path), 'media_type': media_type(path),
+                      'metadata_precheck_complete': False, 'read_issues': [str(exc)[:2000]]}
+        result['visual_review_required'] = result['media_type'] != 'audio'
+        if result['read_issues']:
+            result['precheck_status'] = ('partial_missing_exiftool' if result.get('metadata_tool_available') is False
+                                         else 'partial')
+        else:
+            result['precheck_status'] = ('needs_user_or_provenance_review' if result['media_type'] == 'audio'
+                                         else 'needs_visual_or_user_review')
+        result['restriction'] = '未完成预检前不可添加真人身份、摄影或模特授权声明。'
+        result['note'] = 'AI标识缺失不等于实拍；本程序不提供AI生成鉴定。'
+        results.append(result)
+    return results
 
 
 def main():
@@ -805,11 +901,22 @@ def main():
         child.add_argument('file', nargs='+', help='文件或目录；目录仅扫描当前层，最多512个媒体文件')
         child.add_argument('--report')
         if command == 'inventory':
-            child.add_argument('--page-from-filename', action='store_true', help='缺内嵌页码时识别文件名开头的页码')
+            child.add_argument('--page-from-filename', action='store_true', help='从文件名补页并检查与内嵌页码的冲突')
+            child.add_argument('--expected-pages', help='预期页码闭区间，例如 0-11')
+            child.add_argument('--require', help='逗号分隔的必填字段，例如 creator,source,rights')
+            child.add_argument('--markdown', help='另存为新的 Markdown 报告')
+    child = sub.add_parser('init-config', help='仅生成待审阅的批量配置草稿')
+    child.add_argument('file', nargs='+')
+    child.add_argument('--output', required=True, help='新的 JSON 配置路径')
+    child.add_argument('--output-dir', default='./output', help='媒体输出位置，相对于草稿所在目录')
+    child.add_argument('--storage', choices=['embedded', 'sidecar'], default='embedded')
+    child.add_argument('--page-from-filename', action='store_true', help='仅在摘要中提供页码建议')
     for command in ('plan', 'apply'):
         child = sub.add_parser(command)
         child.add_argument('config')
         child.add_argument('--report')
+        if command == 'apply':
+            child.add_argument('--confirmed-plan', required=True, help='用户核对通过的 plan --report 文件')
     child = sub.add_parser('interactive')
     child.add_argument('file')
     child.add_argument('--save-config', required=True)
@@ -817,34 +924,51 @@ def main():
     child.add_argument('--storage', choices=['embedded', 'sidecar'], default='embedded')
     args = parser.parse_args()
     try:
+        paths = (getattr(args, 'report', None), getattr(args, 'markdown', None))
+        outputs = [pathlib.Path(path).resolve() for path in paths if path]
+        if (len(outputs) != len(set(outputs)) or any(os.path.lexists(p) for p in paths if p)
+                or any(not p.parent.is_dir() for p in outputs)):
+            raise Refused('报告不能重名或覆盖已有文件，所在目录必须存在。')
         if args.command == 'doctor':
             dump(doctor(args))
+        elif args.command == 'init-config':
+            dump(init_config(expand_inputs(args.file), args))
         elif args.command == 'inventory':
-            report = inventory(expand_inputs(args.file), args, page_from_filename=args.page_from_filename)
+            bounds, required = delivery.parse_rules(args.expected_pages, args.require)
+            unknown = set(required) - set(FIELDS) - {'source'}
+            if unknown:
+                raise Refused('未知必填字段：' + ', '.join(sorted(unknown)))
+            report = inventory(expand_inputs(args.file), args, page_from_filename=args.page_from_filename,
+                               bounds=bounds, required=required)
             if args.report:
                 dump(report, args.report)
+            if args.markdown:
+                with pathlib.Path(args.markdown).open('x', encoding='utf-8') as handle:
+                    handle.write(delivery.markdown(report))
             dump(report)
             if report['unreadable']:
                 return 2
+            if report['delivery_status'] == 'FAIL':
+                return 1
         elif args.command in ('inspect', 'precheck'):
-            files = expand_inputs(args.file)
-            results = []
-            for file in files:
-                result = inspect(file, args)
-                result['visual_review_required'] = result['media_type'] != 'audio'
-                result['precheck_status'] = ('needs_user_or_provenance_review' if result['media_type'] == 'audio'
-                                             else 'needs_visual_or_user_review') if result['metadata_tool_available'] else 'partial_missing_exiftool'
-                result['restriction'] = '未完成预检前不可添加真人身份、摄影或模特授权声明。'
-                result['note'] = 'AI标识缺失不等于实拍；本程序不提供AI生成鉴定。'
-                results.append(result)
-            result = results[0] if len(results) == 1 else {'count': len(results), 'files': results}
+            results = read_batch(expand_inputs(args.file), args)
+            partial = any(item['read_issues'] for item in results)
+            result = results[0] if len(results) == 1 else {'count': len(results), 'files': results,
+                                                          'status': 'partial' if partial else 'complete'}
             if args.report:
                 dump(result, args.report)
             dump(result)
+            if partial:
+                return 2
         elif args.command == 'interactive':
             interactive(args)
         else:
             jobs = load_config(args.config)
+            for job in jobs:
+                dest = job['dest']
+                if dest in outputs or (job['source'].suffix.lower() == '.mkv'
+                                       and dest.with_name(dest.name + '.tags.xml') in outputs):
+                    raise Refused('报告路径不能与计划输出重名。')
             runtime = doctor(args)
             plans = [plan_job(job, args) for job in jobs]
             for job, plan in zip(jobs, plans):
@@ -861,7 +985,10 @@ def main():
             public = [{k: v for k, v in p.items() if k != 'raw_before'} for p in plans]
             report = {'version': VERSION, 'time': dt.datetime.now(dt.timezone.utc).isoformat(),
                       'command': args.command, 'ready': all(p['ready'] for p in plans), 'plans': public}
+            report['plan_id'] = plan_fingerprint(public)
             if args.command == 'apply':
+                if report['ready']:
+                    check_confirmation(args.confirmed_plan, report)
                 report['runtime'] = runtime
             if args.command == 'apply' and report['ready']:
                 report['results'] = []
@@ -879,7 +1006,7 @@ def main():
             dump(report)
             if not report['ready']:
                 return 2
-    except (Refused, OSError, ValueError, TypeError, KeyError, subprocess.TimeoutExpired) as exc:
+    except (Refused, OSError, ValueError, TypeError, KeyError, ET.ParseError, subprocess.TimeoutExpired) as exc:
         dump({'status': 'refused', 'error': str(exc)[:2000], 'originals_intentionally_modified': False})
         return 2
     return 0

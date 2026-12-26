@@ -1,4 +1,4 @@
 interface:
-  display_name: "媒体元信息查看与编辑"
-  short_description: "查看或盘点图片、视频和MP3元数据，检查缺项和重复；写入前列出字段并确认"
-  default_prompt: "使用 $jk-media-metainfo 修改我的图片、视频或MP3元数据。先检查环境并安装缺失的必要工具，再列出全部字段的当前值、操作和目标值，等我确认后写入副本。"
+  display_name: "Jacky的媒体元数据管理工具"
+  short_description: "查看媒体元数据，检查绘本缺页、重复文件和必填项，确认清单后写入副本"
+  default_prompt: "使用 $jk-media-metainfo 盘点我的素材。先只读检查，按我指定的规则给出交付结论。仅在我要求修改且确认完整计划后生成副本。"
